@@ -49,3 +49,32 @@ pytest -q
 - The conversation loop has no fixed topic sequence or response scripts.
 - START, PAUSE, RESUME, STOP, and NEW CONVERSATION control the local session.
 - Stop can cancel a pending generation task where the SDK and event loop permit it.
+
+## AWS EC2 deployment
+
+The repository includes a Docker image and a GitHub Actions deployment workflow for an EC2 Ubuntu host.
+
+1. Launch an Ubuntu EC2 instance in the selected region.
+2. Allow inbound TCP ports `22` and `80` in the instance security group.
+3. Upload the instance SSH private key to GitHub.
+4. Run `deploy/ec2-bootstrap.sh` once on the instance:
+
+```bash
+bash deploy/ec2-bootstrap.sh
+```
+
+5. In GitHub, open **Settings > Secrets and variables > Actions** and add:
+
+- `EC2_HOST`: EC2 public DNS name or Elastic IP
+- `EC2_USER`: typically `ubuntu`
+- `EC2_SSH_KEY`: PEM private key contents
+- `EC2_APP_DIR`: optional, defaults to `$HOME/agents-talking`
+- `EC2_REPOSITORY`: optional repository clone URL
+- `GOOGLE_API_KEY`: Gemini API key
+- `DAILY_BUDGET_USD`: optional, for example `10`
+- `SESSION_BUDGET_USD`: optional, for example `2`
+
+6. Push to `main` or run **Deploy to AWS EC2** manually from the Actions tab.
+7. Open `http://EC2_PUBLIC_DNS_OR_IP`.
+
+Never commit `.env`, API keys, SSH private keys, or the SQLite database.

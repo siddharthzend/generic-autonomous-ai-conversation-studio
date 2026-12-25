@@ -1,0 +1,13 @@
+services:
+  conversation-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: conversation-studio
+    restart: unless-stopped
+    ports:
+      - "80:8501"
+    environment:
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      DAILY_BUDGET_USD: ${DAILY_BUDGET_USD:-10}
+      SESSION_BUDGET_USD: ${SESSION_BUDGET_USD:-2}
