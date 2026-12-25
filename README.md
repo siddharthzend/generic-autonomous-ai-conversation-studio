@@ -29,6 +29,9 @@ streamlit run app.py
 
 Open the local URL printed by Streamlit.
 
+Add `#1` to the URL to open Topic Discussion directly, or `#2` to open
+Discussion over Document, for example `http://localhost:8501/#2`.
+
 ## Default Model IDs
 
 - Agent A default: `gemini-3.1-flash-lite`

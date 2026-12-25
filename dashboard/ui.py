@@ -774,6 +774,42 @@ def render_controls(db: ConversationDatabase, settings: Settings) -> None:
                 st.session_state.controller.stop()
 
 
+MODE_HASHES = {"topic": "#1", "document": "#2"}
+
+# The server never sees the part of a URL after "#", so the browser reports it.
+URL_HASH_JS = """
+export default function({ data, setStateValue }) {
+    const send = () => setStateValue("value", window.location.hash);
+    if (data !== null) {
+        history.replaceState(null, "", window.location.pathname + window.location.search + data);
+    }
+    window.onhashchange = send;
+    send();
+}
+"""
+
+
+def sync_mode_with_url() -> None:
+    url_hash_component = st.components.v2.component("url_hash", js=URL_HASH_JS)
+    url_hash = url_hash_component(
+        key="url_hash",
+        data=st.session_state.pop("pending_hash", None),
+        on_value_change=lambda: None,
+    ).value
+    if url_hash is None or url_hash == st.session_state.get("seen_hash"):
+        return
+    st.session_state.seen_hash = url_hash
+    st.session_state.discussion_mode = next(
+        (mode for mode, value in MODE_HASHES.items() if value == url_hash), None
+    )
+
+
+def open_mode(mode: str | None) -> None:
+    st.session_state.discussion_mode = mode
+    st.session_state.pending_hash = MODE_HASHES.get(mode, "")
+    st.rerun()
+
+
 def main() -> None:
     st.markdown(MESSENGER_CSS, unsafe_allow_html=True)
     settings = Settings()
@@ -783,6 +819,7 @@ def main() -> None:
 
     if "discussion_mode" not in st.session_state:
         st.session_state.discussion_mode = None
+    sync_mode_with_url()
     if st.session_state.discussion_mode is None:
         st.markdown(
             '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" '
@@ -802,16 +839,14 @@ def main() -> None:
                 key="mode-topic",
                 use_container_width=True,
             ):
-                st.session_state.discussion_mode = "topic"
-                st.rerun()
+                open_mode("topic")
         with right:
             if st.button(
                 "2. DISCUSSION OVER DOCUMENT\n\nUpload a document and debate from its content",
                 key="mode-document",
                 use_container_width=True,
             ):
-                st.session_state.discussion_mode = "document"
-                st.rerun()
+                open_mode("document")
         return
 
     st.markdown(
@@ -829,9 +864,8 @@ def main() -> None:
         unsafe_allow_html=True,
     )
     if st.button("← Change Mode", key="change-mode"):
-        st.session_state.discussion_mode = None
         st.session_state.session_id = None
-        st.rerun()
+        open_mode(None)
 
     left, right = st.columns([3, 7], gap="medium")
     with left:
