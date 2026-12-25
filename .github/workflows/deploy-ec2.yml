@@ -46,6 +46,6 @@ jobs:
             SESSION_BUDGET_USD=${{ secrets.SESSION_BUDGET_USD }}
             EOF
 
-            docker compose down --remove-orphans || true
-            docker compose up -d --build
-            docker compose ps
+            sudo docker compose down --remove-orphans || true
+            sudo docker compose up -d --build
+            sudo docker compose ps
