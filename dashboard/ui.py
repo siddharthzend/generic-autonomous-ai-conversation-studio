@@ -23,7 +23,6 @@ from services.configuration_import import (
 )
 from services.tts_service import TTSService
 from storage.database import ConversationDatabase
-from storage.mysql_repository import UserInputRepository
 
 
 OFFENSIVE_TERMS = (
@@ -784,90 +783,6 @@ def main() -> None:
 
     if "discussion_mode" not in st.session_state:
         st.session_state.discussion_mode = None
-    if "database_entries_page" not in st.session_state:
-        st.session_state.database_entries_page = False
-
-    if st.session_state.database_entries_page:
-        st.markdown(
-            '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" '
-            'rel="stylesheet">',
-            unsafe_allow_html=True,
-        )
-        if st.button("← Back"):
-            st.session_state.database_entries_page = False
-            st.rerun()
-        st.title("Database Entries")
-        mysql = UserInputRepository(settings)
-        entries = mysql.list_entries()
-        if not entries:
-            st.info("No MySQL user-input entries yet.")
-        else:
-            grid_rows = [
-                {
-                    "ID": row["id"],
-                    "Session": row["session_id"],
-                    "Mode": row["discussion_mode"],
-                    "Style": row["discussion_style"],
-                    "Topic": row["topic"],
-                    "Document": row["document_name"],
-                    "Objective": row["objective"],
-                    "Created": str(row["created_at"]),
-                }
-                for row in entries
-            ]
-            st.dataframe(grid_rows, use_container_width=True, hide_index=True)
-
-            selected_session = st.selectbox(
-                "Open entry",
-                [row["session_id"] for row in entries],
-                format_func=lambda sid: next(
-                    (
-                        f"{row['created_at']} · {row['topic'] or row['document_name'] or row['session_id'][:8]}"
-                        for row in entries
-                        if row["session_id"] == sid
-                    ),
-                    sid,
-                ),
-            )
-            selected = next(
-                (row for row in entries if row["session_id"] == selected_session),
-                None,
-            )
-            if selected:
-                with st.expander("User input details", expanded=True):
-                    st.json(
-                        {
-                            "opening_question": selected["opening_question"],
-                            "objective": selected["objective"],
-                            "scenario": selected["scenario"],
-                            "additional_instructions": selected["additional_instructions"],
-                            "expert_advice": selected["expert_advice"],
-                            "revised_document_text": selected["revised_document_text"],
-                        }
-                    )
-                original = mysql.get_document(selected_session, revised=False)
-                revised = mysql.get_document(selected_session, revised=True)
-                download1, download2 = st.columns(2)
-                with download1:
-                    if original:
-                        st.download_button(
-                            "Open/Download Original Document",
-                            original["data"],
-                            file_name=original["name"] or "original-document",
-                            mime=original["mime"] or "application/octet-stream",
-                            key=f"original-{selected_session}",
-                        )
-                with download2:
-                    if revised:
-                        st.download_button(
-                            "Open/Download Revised Document",
-                            revised["data"],
-                            file_name=revised["name"] or "revised-document.docx",
-                            mime=revised["mime"] or "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                            key=f"revised-{selected_session}",
-                        )
-        return
-
     if st.session_state.discussion_mode is None:
         st.markdown(
             '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" '
@@ -897,10 +812,6 @@ def main() -> None:
             ):
                 st.session_state.discussion_mode = "document"
                 st.rerun()
-        st.write("")
-        if st.button("Database Entries", key="open-database-grid", use_container_width=True):
-            st.session_state.database_entries_page = True
-            st.rerun()
         return
 
     st.markdown(
