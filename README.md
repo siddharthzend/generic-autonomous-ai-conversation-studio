@@ -89,6 +89,12 @@ bash deploy/ec2-bootstrap.sh
 6. Push to `main` or run **Deploy to AWS EC2** manually from the Actions tab.
 7. Open `http://EC2_PUBLIC_DNS_OR_IP`.
 
+## Jenkins deployment
+
+See [jenkins/README.md](jenkins/README.md). GitHub Actions deployment is
+manual-only after Jenkins is enabled, so a merged PR triggers only the Jenkins
+pipeline.
+
 Never commit `.env`, API keys, SSH private keys, or the SQLite database.
 
 ## MySQL user-input storage
