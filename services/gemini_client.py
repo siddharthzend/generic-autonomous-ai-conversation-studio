@@ -41,22 +41,68 @@ class GeminiClient:
             f"Conversation context:\n{format_history(history, self.settings.max_context_messages)}\n\n"
             f"{user_prompt}"
         )
-        try:
-            response = await self._client.aio.models.generate_content(
-                model=model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    max_output_tokens=max_output_tokens or self.settings.max_output_tokens,
-                ),
-            )
-        except Exception as exc:
-            raise GeminiError(f"Gemini request failed for model '{model}': {exc}") from exc
+        last_error = ""
+        for attempt in range(2):
+            try:
+                response = await self._client.aio.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        max_output_tokens=max_output_tokens or self.settings.max_output_tokens,
+                        temperature=0.7,
+                        top_p=0.9,
+                    ),
+                )
+            except Exception as exc:
+                last_error = f"Gemini request failed for model '{model}': {exc}"
+                continue
 
-        text = enforce_word_limit(response.text or "", 30)
-        if not text:
-            raise GeminiError(f"Gemini returned an empty response for model '{model}'.")
-        usage = getattr(response, "usage_metadata", None)
-        input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
-        output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
-        return text, input_tokens, output_tokens
+            text = self._extract_text(response)
+            if text:
+                text = enforce_word_limit(text, 30)
+                if text:
+                    usage = getattr(response, "usage_metadata", None)
+                    input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+                    output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
+                    return text, input_tokens, output_tokens
+
+            candidates = getattr(response, "candidates", None) or []
+            finish_reasons = [
+                str(getattr(candidate, "finish_reason", "unknown"))
+                for candidate in candidates
+            ]
+            last_error = (
+                f"Gemini returned an empty response for model '{model}'. "
+                f"Finish reason: {', '.join(finish_reasons) or 'unknown'}"
+            )
+
+            contents = (
+                f"{contents}\n\n"
+                "Provide a short natural spoken response now. "
+                "Do not output analysis or internal reasoning."
+            )
+
+        raise GeminiError(last_error)
+
+    @staticmethod
+    def _extract_text(response) -> str:
+        try:
+            text = (getattr(response, "text", "") or "").strip()
+            if text:
+                return text
+        except Exception:
+            pass
+
+        candidates = getattr(response, "candidates", None) or []
+        for candidate in candidates:
+            content = getattr(candidate, "content", None)
+            parts = getattr(content, "parts", None) or []
+            text_parts = []
+            for part in parts:
+                part_text = getattr(part, "text", None)
+                if part_text:
+                    text_parts.append(str(part_text))
+            if text_parts:
+                return " ".join(" ".join(text_parts).split())
+        return ""
