@@ -51,6 +51,8 @@ jobs:
             ADMIN_RECORDS_PASSWORD=${{ secrets.ADMIN_RECORDS_PASSWORD }}
             EOF
 
-            sudo docker compose down --remove-orphans || true
-            sudo docker compose up -d --build
+            # Build first so the running app stays up until the new image is ready.
+            sudo docker compose build
+            sudo docker compose up -d --remove-orphans
+            sudo docker image prune -f
             sudo docker compose ps

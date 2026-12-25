@@ -70,20 +70,20 @@ class UserInputRepository:
                     """
                 )
 
-            cursor.execute("SHOW COLUMNS FROM user_inputs")
-            columns = {row["Field"] for row in cursor.fetchall()}
-            additions = {
-                "document_mime": "VARCHAR(128)",
-                "original_document": "LONGBLOB NULL",
-                "revised_document_text": "LONGTEXT NULL",
-                "expert_advice": "TEXT",
-                "revised_document": "LONGBLOB NULL",
-            }
-            for name, definition in additions.items():
-                if name not in columns:
-                    cursor.execute(
-                        f"ALTER TABLE user_inputs ADD COLUMN {name} {definition}"
-                    )
+                cursor.execute("SHOW COLUMNS FROM user_inputs")
+                columns = {row["Field"] for row in cursor.fetchall()}
+                additions = {
+                    "document_mime": "VARCHAR(128)",
+                    "original_document": "LONGBLOB NULL",
+                    "revised_document_text": "LONGTEXT NULL",
+                    "expert_advice": "TEXT",
+                    "revised_document": "LONGBLOB NULL",
+                }
+                for name, definition in additions.items():
+                    if name not in columns:
+                        cursor.execute(
+                            f"ALTER TABLE user_inputs ADD COLUMN {name} {definition}"
+                        )
 
     def save(
         self,

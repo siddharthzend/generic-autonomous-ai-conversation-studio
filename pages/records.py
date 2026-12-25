@@ -30,19 +30,24 @@ repository = UserInputRepository(settings)
 configured_password = os.getenv("ADMIN_RECORDS_PASSWORD", "")
 session_key = "records_authenticated"
 
-if configured_password:
-    if st.session_state.get(session_key) is not True:
-        st.title("Private Records")
-        password = st.text_input("Admin password", type="password")
-        if password and hmac.compare_digest(password, configured_password):
-            st.session_state[session_key] = True
-            st.rerun()
-        elif password:
-            st.error("Invalid password")
-        st.stop()
+if not configured_password:
+    st.error("Records are locked: ADMIN_RECORDS_PASSWORD is not set.")
+    st.stop()
+
+if st.session_state.get(session_key) is not True:
+    st.title("Private Records")
+    password = st.text_input("Admin password", type="password")
+    if password and hmac.compare_digest(password.encode(), configured_password.encode()):
+        st.session_state[session_key] = True
+        st.rerun()
+    elif password:
+        st.error("Invalid password")
+    st.stop()
 
 st.title("Database Records")
 
+if repository.enabled:
+    repository.initialize()
 entries = repository.list_entries()
 if not entries:
     st.info("No MySQL user-input records found.")
