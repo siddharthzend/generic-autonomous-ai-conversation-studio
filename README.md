@@ -32,6 +32,15 @@ Open the local URL printed by Streamlit.
 Add `#1` to the URL to open Topic Discussion directly, or `#2` to open
 Discussion over Document, for example `http://localhost:8501/#2`.
 
+## Usage limits
+
+- `DAILY_BUDGET_USD`: estimated Gemini spend per day across all users
+- `SESSION_BUDGET_USD`: estimated spend for one discussion
+- `MAX_DISCUSSIONS_PER_USER`: discussions per IP address per day (default 10)
+
+Days reset at 00:00 UTC. The figures are estimates, so also set a budget alert
+in your Google billing account.
+
 ## Default Model IDs
 
 - Agent A default: `gemini-3.1-flash-lite`

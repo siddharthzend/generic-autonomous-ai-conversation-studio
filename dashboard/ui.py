@@ -14,7 +14,7 @@ from agents.personality_builder import (
 )
 from config.settings import Settings
 from monitoring.quality_monitor import QualityMonitor
-from orchestration.controller import ConversationController
+from orchestration.controller import ConversationController, UsageLimitError
 from services.model_registry import MODEL_REGISTRY
 from services.configuration_import import (
     import_configuration,
@@ -736,6 +736,25 @@ def render_messenger(db: ConversationDatabase, session_id: str) -> None:
         )
     st.markdown("</div>", unsafe_allow_html=True)
 
+    # Inside the fragment so the button appears as soon as the discussion ends.
+    controller = st.session_state.controller
+    if (
+        controller
+        and controller.session_id == session_id
+        and controller.revised_document
+        and session["status"] == "stopped"
+    ):
+        st.download_button(
+            "⬇ Download revised document",
+            controller.revised_document,
+            file_name="revised-document.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            type="primary",
+            on_click="ignore",
+        )
+        if len(controller.conversation.document_text) > 12000:
+            st.warning("Only the first 12,000 characters of your document were revised.")
+
 
 def render_controls(db: ConversationDatabase, settings: Settings) -> None:
     c1, c2, c3, c4 = st.columns(4)
@@ -755,11 +774,16 @@ def render_controls(db: ConversationDatabase, settings: Settings) -> None:
                 st.session_state.discussion_mode,
                 st.session_state.uploaded_document.get("bytes") if st.session_state.uploaded_document else None,
                 st.session_state.uploaded_document.get("mime") if st.session_state.uploaded_document else "",
+                client_id=st.context.ip_address or "",
             )
-            st.session_state.controller = controller
-            st.session_state.session_id = controller.start()
-            st.success("Session started")
-            st.rerun()
+            try:
+                st.session_state.session_id = controller.start()
+            except UsageLimitError as exc:
+                st.error(str(exc))
+            else:
+                st.session_state.controller = controller
+                st.success("Session started")
+                st.rerun()
     with c2:
         if st.button("Ⅱ PAUSE", key="split-pause", use_container_width=True):
             if st.session_state.controller:

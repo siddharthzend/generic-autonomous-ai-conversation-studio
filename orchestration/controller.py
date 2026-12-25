@@ -29,6 +29,10 @@ from storage.mysql_repository import (
 )
 
 
+class UsageLimitError(RuntimeError):
+    pass
+
+
 class ConversationController:
     def __init__(
         self,
@@ -42,7 +46,10 @@ class ConversationController:
         discussion_mode: str = "topic",
         document_bytes: bytes | None = None,
         document_mime: str = "",
+        client_id: str = "",
     ) -> None:
+        self.client_id = client_id
+        self.revised_document: bytes | None = None
         self.settings = settings
         self.database = database
         self.agent_a = agent_a
@@ -68,7 +75,25 @@ class ConversationController:
         self.document_mime = document_mime
         self.opening_prepared = False
 
+    def _check_budget(self) -> None:
+        if not self.cost.can_generate():
+            raise UsageLimitError("This discussion reached its spending limit.")
+        if self.database.spent_today() >= self.settings.daily_budget_usd:
+            raise UsageLimitError(
+                "Today's spending limit for this app is reached. Please try again tomorrow."
+            )
+
+    async def _generate(self, *args, **kwargs) -> tuple[str, int, int]:
+        self._check_budget()
+        return await self.client.generate(*args, **kwargs)
+
     def start(self) -> str:
+        self._check_budget()
+        limit = self.settings.max_discussions_per_user
+        if self.client_id and self.database.sessions_today(self.client_id) >= limit:
+            raise UsageLimitError(
+                f"You have used all {limit} discussions for today. Please try again tomorrow."
+            )
         self.stop_event.clear()
         self.pause_event.clear()
         configuration = {
@@ -76,7 +101,7 @@ class ConversationController:
             "agent_b": self.agent_b.model_dump(),
             "conversation": self.conversation.model_dump(),
         }
-        self.session_id = self.database.create_session(configuration)
+        self.session_id = self.database.create_session(configuration, self.client_id)
         if self.mysql_inputs.enabled:
             try:
                 self.mysql_inputs.initialize()
@@ -189,7 +214,7 @@ class ConversationController:
                     ),
                     self.conversation,
                 )
-                opening, input_tokens, output_tokens = await self.client.generate(
+                opening, input_tokens, output_tokens = await self._generate(
                     self.agent_a.model,
                     build_system_prompt(
                         self.agent_a,
@@ -199,7 +224,6 @@ class ConversationController:
                     [],
                     opening_prompt,
                 )
-                self._record_usage(self.agent_a.model, input_tokens, output_tokens)
             elif not self.opening_prepared:
                 if self.session_id:
                     self.database.update_session(
@@ -239,6 +263,16 @@ class ConversationController:
 
             if not self.stop_event.is_set():
                 await self._produce_document_and_advice(state)
+        except UsageLimitError as exc:
+            self.running = False
+            self.on_error(str(exc))
+            if self.session_id:
+                self.database.update_session(
+                    self.session_id,
+                    status="budget_limit",
+                    current_speaker="",
+                    last_error=str(exc),
+                )
         except GeminiError as exc:
             self.running = False
             self.on_error(str(exc))
@@ -266,7 +300,7 @@ class ConversationController:
                 f"Document name: {self.conversation.document_name}\n"
                 f"{self.conversation.document_text[:12000]}"
             )
-        text, input_tokens, output_tokens = await self.client.generate(
+        text, input_tokens, output_tokens = await self._generate(
             self.agent_a.model,
             build_system_prompt(
                 self.agent_a,
@@ -295,7 +329,7 @@ class ConversationController:
                 f"Document name: {self.conversation.document_name}\n"
                 f"{self.conversation.document_text[:12000]}"
             )
-        text, input_tokens, output_tokens = await self.client.generate(
+        text, input_tokens, output_tokens = await self._generate(
             self.agent_b.model,
             build_system_prompt(
                 self.agent_b,
@@ -331,16 +365,18 @@ class ConversationController:
                 "clear, well-structured document. Preserve its purpose and facts, apply "
                 "the strongest agreed improvements, correct contradictions, and clearly "
                 "write a practical final version. Return the complete revised document, "
-                "without a preface or explanation.\n\n"
+                "without a preface or explanation. Use plain text without markdown, "
+                "and keep the document's original language.\n\n"
                 f"Original document:\n{self.conversation.document_text[:12000]}\n\n"
                 f"Discussion:\n{format_history(state['messages'], 24)}"
             )
-            revised_text, input_tokens, output_tokens = await self.client.generate(
+            revised_text, input_tokens, output_tokens = await self._generate(
                 self.agent_a.model,
                 "You are an expert document editor. Preserve accuracy and improve clarity.",
                 state["messages"],
                 revision_prompt,
-                max_output_tokens=3000,
+                max_output_tokens=16384,
+                word_limit=None,
             )
             revised_text = revised_text.strip()
             self._record_usage(self.agent_a.model, input_tokens, output_tokens)
@@ -359,21 +395,21 @@ class ConversationController:
                 revised_document = buffer.getvalue()
             except Exception:
                 revised_document = revised_text.encode("utf-8")
+            self.revised_document = revised_document
 
         expert_prompt = (
             "Review the complete conversation and produce final expert advice. "
             "Give one concise conclusion, the strongest recommendation, and a clear "
             "next action. Maximum 30 words."
         )
-        advice, input_tokens, output_tokens = await self.client.generate(
+        # Thinking uses the same budget as the reply, so leave the default limit.
+        advice, input_tokens, output_tokens = await self._generate(
             self.agent_b.model,
             "You are a senior expert providing a final, practical synthesis.",
             state["messages"],
             expert_prompt,
-            max_output_tokens=256,
         )
         advice = enforce_word_limit(advice, 30)
-        self._record_usage(self.agent_b.model, input_tokens, output_tokens)
         await self._add_message(
             "Expert Advisor",
             advice,

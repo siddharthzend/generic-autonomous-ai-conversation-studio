@@ -32,6 +32,7 @@ class GeminiClient:
         history: Iterable[Mapping[str, object]],
         user_prompt: str,
         max_output_tokens: int | None = None,
+        word_limit: int | None = 30,
     ) -> tuple[str, int, int]:
         if not self._client:
             raise GeminiError(
@@ -42,6 +43,7 @@ class GeminiClient:
             f"{user_prompt}"
         )
         last_error = ""
+        input_tokens = output_tokens = 0
         for attempt in range(2):
             try:
                 response = await self._client.aio.models.generate_content(
@@ -58,14 +60,17 @@ class GeminiClient:
                 last_error = f"Gemini request failed for model '{model}': {exc}"
                 continue
 
+            # Thinking tokens are billed as output, including on empty attempts.
+            usage = getattr(response, "usage_metadata", None)
+            input_tokens += int(getattr(usage, "prompt_token_count", 0) or 0)
+            output_tokens += int(getattr(usage, "candidates_token_count", 0) or 0)
+            output_tokens += int(getattr(usage, "thoughts_token_count", 0) or 0)
+
             text = self._extract_text(response)
+            if text and word_limit:
+                text = enforce_word_limit(text, word_limit)
             if text:
-                text = enforce_word_limit(text, 30)
-                if text:
-                    usage = getattr(response, "usage_metadata", None)
-                    input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
-                    output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
-                    return text, input_tokens, output_tokens
+                return text, input_tokens, output_tokens
 
             candidates = getattr(response, "candidates", None) or []
             finish_reasons = [

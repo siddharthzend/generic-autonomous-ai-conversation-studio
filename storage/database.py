@@ -74,16 +74,35 @@ class ConversationDatabase:
                 connection.execute(
                     "ALTER TABLE sessions ADD COLUMN last_error TEXT NOT NULL DEFAULT ''"
                 )
+            if "client_id" not in session_columns:
+                connection.execute(
+                    "ALTER TABLE sessions ADD COLUMN client_id TEXT NOT NULL DEFAULT ''"
+                )
 
-    def create_session(self, configuration: dict) -> str:
+    def create_session(self, configuration: dict, client_id: str = "") -> str:
         session_id = str(uuid4())
         now = self._now()
         with self._connect() as connection:
             connection.execute(
-                "INSERT INTO sessions(id, created_at, updated_at, status, configuration) VALUES (?, ?, ?, 'created', ?)",
-                (session_id, now, now, json.dumps(configuration)),
+                "INSERT INTO sessions(id, created_at, updated_at, status, configuration, client_id) "
+                "VALUES (?, ?, ?, 'created', ?, ?)",
+                (session_id, now, now, json.dumps(configuration), client_id),
             )
         return session_id
+
+    def spent_today(self) -> float:
+        with self._connect() as connection:
+            return connection.execute(
+                "SELECT COALESCE(SUM(estimated_cost), 0) FROM sessions WHERE created_at >= ?",
+                (self._now()[:10],),
+            ).fetchone()[0]
+
+    def sessions_today(self, client_id: str) -> int:
+        with self._connect() as connection:
+            return connection.execute(
+                "SELECT COUNT(*) FROM sessions WHERE client_id = ? AND created_at >= ?",
+                (client_id, self._now()[:10]),
+            ).fetchone()[0]
 
     def update_session(
         self,

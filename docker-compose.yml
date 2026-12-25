@@ -29,15 +29,20 @@ services:
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
       DAILY_BUDGET_USD: ${DAILY_BUDGET_USD:-10}
       SESSION_BUDGET_USD: ${SESSION_BUDGET_USD:-2}
+      MAX_DISCUSSIONS_PER_USER: ${MAX_DISCUSSIONS_PER_USER:-10}
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
       MYSQL_DATABASE: ${MYSQL_DATABASE:-agents_talking}
       MYSQL_USER: ${MYSQL_USER:-agents_app}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-agents_app_password}
       ADMIN_RECORDS_PASSWORD: ${ADMIN_RECORDS_PASSWORD:-}
+    # Keeps usage limits and chat history across deployments.
+    volumes:
+      - app_data:/app/data
     depends_on:
       mysql:
         condition: service_healthy
 
 volumes:
   mysql_data:
+  app_data:
