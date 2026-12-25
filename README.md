@@ -95,3 +95,9 @@ Required GitHub secrets:
 - `MYSQL_USER`
 - `MYSQL_PASSWORD`
 - `MYSQL_ROOT_PASSWORD`
+
+## Private records page
+
+The database grid is available only at `/records` and is not linked from the
+public application page. Set `ADMIN_RECORDS_PASSWORD` to require a password
+before viewing records.
