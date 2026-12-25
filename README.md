@@ -78,3 +78,20 @@ bash deploy/ec2-bootstrap.sh
 7. Open `http://EC2_PUBLIC_DNS_OR_IP`.
 
 Never commit `.env`, API keys, SSH private keys, or the SQLite database.
+
+## MySQL user-input storage
+
+The EC2 deployment includes MySQL 8.4 as a separate Docker Compose service.
+MySQL stores only user-provided configuration and discussion inputs in the
+`user_inputs` table. Agent chat messages remain in SQLite.
+
+The MySQL Docker volume `mysql_data` persists inputs across container restarts.
+It has no separate AWS RDS fee; cost is limited to the existing EC2 instance,
+root disk, and any additional EBS volume usage.
+
+Required GitHub secrets:
+
+- `MYSQL_DATABASE`
+- `MYSQL_USER`
+- `MYSQL_PASSWORD`
+- `MYSQL_ROOT_PASSWORD`

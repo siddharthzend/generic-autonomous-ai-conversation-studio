@@ -44,6 +44,10 @@ jobs:
             GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }}
             DAILY_BUDGET_USD=${{ secrets.DAILY_BUDGET_USD }}
             SESSION_BUDGET_USD=${{ secrets.SESSION_BUDGET_USD }}
+            MYSQL_DATABASE=${{ secrets.MYSQL_DATABASE }}
+            MYSQL_USER=${{ secrets.MYSQL_USER }}
+            MYSQL_PASSWORD=${{ secrets.MYSQL_PASSWORD }}
+            MYSQL_ROOT_PASSWORD=${{ secrets.MYSQL_ROOT_PASSWORD }}
             EOF
 
             sudo docker compose down --remove-orphans || true

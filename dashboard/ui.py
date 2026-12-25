@@ -406,6 +406,7 @@ def _legacy_main() -> None:
                     st.session_state.conversation,
                     callback_update(db),
                     callback_error,
+                    st.session_state.discussion_mode,
                 )
                 st.session_state.controller = controller
                 st.session_state.session_id = controller.start()

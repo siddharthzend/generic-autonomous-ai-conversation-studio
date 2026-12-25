@@ -17,3 +17,8 @@ class Settings:
     database_path: Path = BASE_DIR / "data" / "conversations.db"
     max_output_tokens: int = int(os.getenv("MAX_OUTPUT_TOKENS", "2048"))
     max_context_messages: int = int(os.getenv("MAX_CONTEXT_MESSAGES", "24"))
+    mysql_host: str = os.getenv("MYSQL_HOST", "")
+    mysql_port: int = int(os.getenv("MYSQL_PORT", "3306"))
+    mysql_database: str = os.getenv("MYSQL_DATABASE", "agents_talking")
+    mysql_user: str = os.getenv("MYSQL_USER", "agents_app")
+    mysql_password: str = os.getenv("MYSQL_PASSWORD", "")

@@ -1,4 +1,20 @@
 services:
+  mysql:
+    image: mysql:8.4
+    container_name: agents-talking-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-agents_talking}
+      MYSQL_USER: ${MYSQL_USER:-agents_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-agents_app_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_password_change_me}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
   conversation-studio:
     build:
       context: .
@@ -11,3 +27,14 @@ services:
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
       DAILY_BUDGET_USD: ${DAILY_BUDGET_USD:-10}
       SESSION_BUDGET_USD: ${SESSION_BUDGET_USD:-2}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-agents_talking}
+      MYSQL_USER: ${MYSQL_USER:-agents_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-agents_app_password}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql_data:

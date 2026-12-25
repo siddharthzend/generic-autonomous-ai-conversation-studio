@@ -1,4 +1,6 @@
 from storage.database import ConversationDatabase
+from config.settings import Settings
+from storage.mysql_repository import UserInputRepository
 
 
 def test_create_message_history_and_bookmark(tmp_path):
@@ -21,3 +23,12 @@ def test_new_sessions_do_not_share_messages(tmp_path):
 
     assert db.get_messages(first)
     assert db.get_messages(second) == []
+
+
+def test_mysql_repository_is_disabled_without_credentials():
+    settings = Settings(
+        mysql_host="",
+        mysql_user="",
+        mysql_password="",
+    )
+    assert not UserInputRepository(settings).enabled

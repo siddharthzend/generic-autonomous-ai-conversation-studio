@@ -22,6 +22,10 @@ from services.gemini_client import GeminiClient, GeminiError
 from services.model_registry import MODEL_REGISTRY
 from services.token_tracker import CostMonitor
 from storage.database import ConversationDatabase
+from storage.mysql_repository import (
+    MySQLRepositoryError,
+    UserInputRepository,
+)
 
 
 class ConversationController:
@@ -34,6 +38,7 @@ class ConversationController:
         conversation: ConversationConfig,
         on_update: Callable[[dict], None],
         on_error: Callable[[str], None],
+        discussion_mode: str = "topic",
     ) -> None:
         self.settings = settings
         self.database = database
@@ -53,6 +58,9 @@ class ConversationController:
         self.running = False
         self.loop: asyncio.AbstractEventLoop | None = None
         self.current_task: asyncio.Task | None = None
+        self.mysql_inputs = UserInputRepository(settings)
+        self.mysql_input_error: str = ""
+        self.discussion_mode = discussion_mode
         self.opening_prepared = False
 
     def start(self) -> str:
@@ -64,6 +72,21 @@ class ConversationController:
             "conversation": self.conversation.model_dump(),
         }
         self.session_id = self.database.create_session(configuration)
+        if self.mysql_inputs.enabled:
+            try:
+                self.mysql_inputs.initialize()
+                self.mysql_inputs.save(
+                    self.session_id,
+                    self.discussion_mode,
+                    self.conversation,
+                    self.agent_a,
+                    self.agent_b,
+                )
+            except MySQLRepositoryError as exc:
+                self.mysql_input_error = str(exc)
+                self.on_error(
+                    f"Conversation started, but MySQL input storage failed: {exc}"
+                )
         self.database.update_session(
             self.session_id,
             status="running",
