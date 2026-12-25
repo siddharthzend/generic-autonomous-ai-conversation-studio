@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pymysql
+import pymysql.cursors
 
 from config.settings import Settings
 
@@ -53,6 +54,11 @@ class UserInputRepository:
                         scenario TEXT,
                         additional_instructions TEXT,
                         document_name VARCHAR(512),
+                        document_mime VARCHAR(128),
+                        original_document LONGBLOB NULL,
+                        revised_document_text LONGTEXT NULL,
+                        expert_advice TEXT,
+                        revised_document LONGBLOB NULL,
                         agent_a JSON NULL,
                         agent_b JSON NULL,
                         created_at DATETIME(6) NOT NULL,
@@ -64,6 +70,21 @@ class UserInputRepository:
                     """
                 )
 
+            cursor.execute("SHOW COLUMNS FROM user_inputs")
+            columns = {row["Field"] for row in cursor.fetchall()}
+            additions = {
+                "document_mime": "VARCHAR(128)",
+                "original_document": "LONGBLOB NULL",
+                "revised_document_text": "LONGTEXT NULL",
+                "expert_advice": "TEXT",
+                "revised_document": "LONGBLOB NULL",
+            }
+            for name, definition in additions.items():
+                if name not in columns:
+                    cursor.execute(
+                        f"ALTER TABLE user_inputs ADD COLUMN {name} {definition}"
+                    )
+
     def save(
         self,
         session_id: str,
@@ -71,6 +92,9 @@ class UserInputRepository:
         conversation: Any,
         agent_a: Any,
         agent_b: Any,
+        document_bytes: bytes | None = None,
+        document_mime: str = "",
+        document_name: str = "",
     ) -> int:
         if not self.enabled:
             raise MySQLRepositoryError("MySQL is not configured.")
@@ -87,10 +111,12 @@ class UserInputRepository:
                         session_id, discussion_mode, discussion_style,
                         topic, opening_question, objective, scenario,
                         additional_instructions, document_name,
-                        agent_a, agent_b, created_at
+                        agent_a, agent_b, document_mime,
+                        original_document, created_at
                     ) VALUES (
                         %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        CAST(%s AS JSON), CAST(%s AS JSON), %s
+                        CAST(%s AS JSON), CAST(%s AS JSON),
+                        %s, %s, %s
                     )
                     """,
                     (
@@ -102,7 +128,7 @@ class UserInputRepository:
                         data.get("objective", ""),
                         data.get("scenario", ""),
                         data.get("additional_instructions", ""),
-                        data.get("document_name", ""),
+                        document_name or data.get("document_name", ""),
                         json.dumps(
                             agent_a.model_dump(),
                             ensure_ascii=False,
@@ -111,12 +137,90 @@ class UserInputRepository:
                             agent_b.model_dump(),
                             ensure_ascii=False,
                         ),
+                        document_mime,
+                        document_bytes,
                         now,
                     ),
                 )
                 input_id = int(cursor.lastrowid)
             connection.commit()
             return input_id
+
+    def update_final_output(
+        self,
+        session_id: str,
+        revised_document_text: str,
+        expert_advice: str,
+        revised_document: bytes | None = None,
+    ) -> None:
+        if not self.enabled:
+            return
+        with self._connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE user_inputs
+                    SET revised_document_text = %s,
+                        expert_advice = %s,
+                        revised_document = %s
+                    WHERE session_id = %s
+                    """,
+                    (
+                        revised_document_text,
+                        expert_advice,
+                        revised_document,
+                        session_id,
+                    ),
+                )
+            connection.commit()
+
+    def list_entries(self) -> list[dict]:
+        if not self.enabled:
+            return []
+        with self._connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id, session_id, discussion_mode, discussion_style,
+                           topic, opening_question, objective, scenario,
+                           additional_instructions, document_name, document_mime,
+                           revised_document_text, expert_advice, created_at
+                    FROM user_inputs
+                    ORDER BY created_at DESC
+                    LIMIT 500
+                    """
+                )
+                return [dict(row) for row in cursor.fetchall()]
+
+    def get_document(
+        self,
+        session_id: str,
+        revised: bool = False,
+    ) -> dict | None:
+        if not self.enabled:
+            return None
+        column = "revised_document" if revised else "original_document"
+        name_column = "'revised-document.docx'" if revised else "document_name"
+        mime_expression = (
+            "'application/vnd.openxmlformats-officedocument.wordprocessingml.document'"
+            if revised
+            else "document_mime"
+        )
+        with self._connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT {column} AS data, {name_column} AS name,
+                           {mime_expression} AS mime
+                    FROM user_inputs
+                    WHERE session_id = %s
+                    """,
+                    (session_id,),
+                )
+                row = cursor.fetchone()
+                if not row or not row["data"]:
+                    return None
+                return dict(row)
 
     def _connect(self, database: str | None = None):
         try:
@@ -135,6 +239,7 @@ class UserInputRepository:
                 connect_timeout=5,
                 read_timeout=10,
                 write_timeout=10,
+                cursorclass=pymysql.cursors.DictCursor,
             )
         except pymysql.MySQLError as exc:
             raise MySQLRepositoryError(f"Unable to connect to MySQL: {exc}") from exc

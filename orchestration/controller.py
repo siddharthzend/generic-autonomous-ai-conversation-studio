@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import io
 from datetime import datetime, timezone
 from typing import Callable
 
@@ -11,7 +12,7 @@ from agents.personality_builder import (
     build_system_prompt,
     discussion_style_instruction,
 )
-from agents.prompts import opening_generation_prompt
+from agents.prompts import opening_generation_prompt, format_history
 from agents.prompts import enforce_word_limit
 from config.settings import Settings
 from monitoring.discovery_engine import DiscoveryEngine
@@ -39,6 +40,8 @@ class ConversationController:
         on_update: Callable[[dict], None],
         on_error: Callable[[str], None],
         discussion_mode: str = "topic",
+        document_bytes: bytes | None = None,
+        document_mime: str = "",
     ) -> None:
         self.settings = settings
         self.database = database
@@ -61,6 +64,8 @@ class ConversationController:
         self.mysql_inputs = UserInputRepository(settings)
         self.mysql_input_error: str = ""
         self.discussion_mode = discussion_mode
+        self.document_bytes = document_bytes
+        self.document_mime = document_mime
         self.opening_prepared = False
 
     def start(self) -> str:
@@ -81,6 +86,9 @@ class ConversationController:
                     self.conversation,
                     self.agent_a,
                     self.agent_b,
+                    self.document_bytes,
+                    self.document_mime,
+                    self.conversation.document_name,
                 )
             except MySQLRepositoryError as exc:
                 self.mysql_input_error = str(exc)
@@ -210,34 +218,27 @@ class ConversationController:
                     return
                 await self._add_message("Agent A", opening, self.agent_a.model, input_tokens, output_tokens)
 
-            graph = AutonomousConversationGraph(
-                generate_a=self._generate_a,
-                generate_b=self._generate_b,
-            )
             state: ConversationState = {
                 "session_id": self.session_id or "",
                 "messages": self.database.get_messages(self.session_id or ""),
                 "speaker": "A",
             }
-
-            while not self.stop_event.is_set():
-                while self.pause_event.is_set() and not self.stop_event.is_set():
-                    await asyncio.sleep(0.2)
+            for turn_index in range(2):
                 if self.stop_event.is_set():
                     break
-                if not self.cost.can_generate():
-                    self.running = False
-                    self.on_error("Configured session or daily spending limit reached.")
-                    if self.session_id:
-                        self.database.update_session(
-                            self.session_id,
-                            status="budget_limit",
-                            current_speaker="",
-                            last_error="Configured session or daily spending limit reached.",
-                        )
-                    return
+                while self.pause_event.is_set() and not self.stop_event.is_set():
+                    await asyncio.sleep(0.2)
+                state["messages"] = self.database.get_messages(self.session_id or "")
+                await self._generate_b(state)
+                state["messages"] = self.database.get_messages(self.session_id or "")
+                await self._generate_a(state)
 
-                state = await graph.run_turn(state)
+            if not self.stop_event.is_set():
+                state["messages"] = self.database.get_messages(self.session_id or "")
+                await self._generate_b(state)
+
+            if not self.stop_event.is_set():
+                await self._produce_document_and_advice(state)
         except GeminiError as exc:
             self.running = False
             self.on_error(str(exc))
@@ -309,6 +310,97 @@ class ConversationController:
         )
         text = enforce_word_limit(text, 30)
         return await self._prepare_message("Agent B", text, self.agent_b.model, input_tokens, output_tokens)
+
+    async def _produce_document_and_advice(
+        self,
+        state: ConversationState,
+    ) -> None:
+        if self.stop_event.is_set():
+            return
+        if self.session_id:
+            self.database.update_session(
+                self.session_id,
+                current_speaker="Preparing document revisions and final expert advice",
+            )
+
+        revised_text = ""
+        revised_document = None
+        if self.discussion_mode == "document" and self.conversation.document_text:
+            revision_prompt = (
+                "Using only the uploaded document and conversation, produce a revised, "
+                "clear, well-structured document. Preserve its purpose and facts, apply "
+                "the strongest agreed improvements, correct contradictions, and clearly "
+                "write a practical final version. Return the complete revised document, "
+                "without a preface or explanation.\n\n"
+                f"Original document:\n{self.conversation.document_text[:12000]}\n\n"
+                f"Discussion:\n{format_history(state['messages'], 24)}"
+            )
+            revised_text, input_tokens, output_tokens = await self.client.generate(
+                self.agent_a.model,
+                "You are an expert document editor. Preserve accuracy and improve clarity.",
+                state["messages"],
+                revision_prompt,
+                max_output_tokens=3000,
+            )
+            revised_text = revised_text.strip()
+            self._record_usage(self.agent_a.model, input_tokens, output_tokens)
+
+            try:
+                from docx import Document
+
+                document = Document()
+                document.add_heading("Revised Document", 0)
+                for paragraph in revised_text.split("\n"):
+                    text = paragraph.strip()
+                    if text:
+                        document.add_paragraph(text)
+                buffer = io.BytesIO()
+                document.save(buffer)
+                revised_document = buffer.getvalue()
+            except Exception:
+                revised_document = revised_text.encode("utf-8")
+
+        expert_prompt = (
+            "Review the complete conversation and produce final expert advice. "
+            "Give one concise conclusion, the strongest recommendation, and a clear "
+            "next action. Maximum 30 words."
+        )
+        advice, input_tokens, output_tokens = await self.client.generate(
+            self.agent_b.model,
+            "You are a senior expert providing a final, practical synthesis.",
+            state["messages"],
+            expert_prompt,
+            max_output_tokens=256,
+        )
+        advice = enforce_word_limit(advice, 30)
+        self._record_usage(self.agent_b.model, input_tokens, output_tokens)
+        await self._add_message(
+            "Expert Advisor",
+            advice,
+            self.agent_b.model,
+            input_tokens,
+            output_tokens,
+        )
+
+        if self.mysql_inputs.enabled:
+            try:
+                self.mysql_inputs.update_final_output(
+                    self.session_id or "",
+                    revised_text,
+                    advice,
+                    revised_document,
+                )
+            except MySQLRepositoryError as exc:
+                self.mysql_input_error = str(exc)
+
+        if self.session_id:
+            self.database.update_session(
+                self.session_id,
+                status="stopped",
+                current_speaker="Conversation complete",
+                last_error=self.mysql_input_error,
+            )
+        self.running = False
 
     async def _prepare_message(
         self,
