@@ -3,3 +3,7 @@
 __pycache__/
 .pytest_cache/
 data/
+coverage-html/
+.coverage
+coverage.xml
+junit.xml
