@@ -39,12 +39,6 @@ pipeline {
         }
 
         stage('Deploy to EC2') {
-            when {
-                allOf {
-                    branch 'main'
-                    not { changeRequest() }
-                }
-            }
             steps {
                 withCredentials([
                     sshUserPrivateKey(
