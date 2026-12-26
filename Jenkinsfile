@@ -39,6 +39,11 @@ pipeline {
         }
 
         stage('Deploy to EC2') {
+            when {
+                expression {
+                    env.BRANCH_NAME == null || env.BRANCH_NAME == 'main'
+                }
+            }
             steps {
                 withCredentials([
                     sshUserPrivateKey(
