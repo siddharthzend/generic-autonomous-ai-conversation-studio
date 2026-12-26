@@ -59,8 +59,9 @@ Create these Jenkins credentials:
 
 ## Branch behavior
 
-- Pull request/open branch builds: tests and Docker build only.
-- Merged revision on `main`: tests, Docker build, then EC2 deployment.
+- Feature branch and PR builds: tests, coverage, Docker build; no deploy.
+- `develop` merge/build: tests, coverage, Docker build; no deploy.
+- `master` merge promotion: tests, coverage, Docker build, then EC2 deployment.
 - If tests or the Docker build fail, deployment never starts.
 
 Pull request builds run tests and Docker build, but skip the EC2 deploy stage.

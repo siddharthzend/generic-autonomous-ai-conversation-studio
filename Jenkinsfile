@@ -27,8 +27,51 @@ pipeline {
                       -v "$WORKSPACE:/app" \
                       -w /app \
                       python:3.12-slim \
-                      bash -lc 'pip install --no-cache-dir -r requirements.txt >/dev/null && python -m pytest -q'
+                      bash -lc 'pip install --no-cache-dir -r requirements.txt >/dev/null && python -m pytest -q --junitxml=junit.xml --cov=. --cov-report=term-missing --cov-report=html:coverage-html --cov-report=xml:coverage.xml'
                 '''
+                publishHTML(target: [
+                    allowMissing: false,
+                    alwaysLinkToLastBuild: true,
+                    keepAll: true,
+                    reportDir: 'coverage-html',
+                    reportFiles: 'index.html',
+                    reportName: 'Test Coverage'
+                ])
+                junit allowEmptyResults: false,
+                    testResults: '**/junit.xml'
+            }
+        }
+
+        stage('Coverage XML') {
+            steps {
+                archiveArtifacts artifacts: 'coverage.xml,coverage-html/**/*',
+                                 fingerprint: true,
+                                 allowEmptyArchive: false
+            }
+        }
+
+        stage('Feature build') {
+            when {
+                expression {
+                    env.BRANCH_NAME != null &&
+                    env.BRANCH_NAME != 'develop' &&
+                    env.BRANCH_NAME != 'main' &&
+                    env.BRANCH_NAME != 'master'
+                }
+            }
+            steps {
+                echo "Feature build: ${env.BRANCH_NAME}"
+            }
+        }
+
+        stage('Develop build') {
+            when {
+                expression {
+                    env.BRANCH_NAME == 'develop'
+                }
+            }
+            steps {
+                echo 'Develop integration build'
             }
         }
 
@@ -41,7 +84,7 @@ pipeline {
         stage('Deploy to EC2') {
             when {
                 expression {
-                    env.BRANCH_NAME == null || env.BRANCH_NAME == 'main'
+                    env.BRANCH_NAME == 'master'
                 }
             }
             steps {
