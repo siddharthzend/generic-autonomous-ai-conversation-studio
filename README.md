@@ -1,5 +1,7 @@
 # Generic Autonomous AI Conversation Studio
 
+Maintained by **Siddharth Mishra**.
+
 A local Streamlit application for creating and observing autonomous conversations between two independently configured AI agents.
 
 ## Requirements
